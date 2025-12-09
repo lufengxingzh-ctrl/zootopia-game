@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>疯狂动物城：统计大破案 (光速启动版)</title>
+    
+    <style>
+        /* ================= 核心样式 (无外部依赖) ================= */
+        :root {
+            --zpd-blue: #2a4878;
+            --judy-purple: #6a5acd;
+            --nick-green: #6b8e23;
+            --highlight: #fdbb2d;
+            --bg-gradient: linear-gradient(135deg, #e0eafc 0%, #cfdef3 100%);
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+            background: var(--bg-gradient);
+            margin: 0; padding: 10px;
+            display: flex; justify-content: center; align-items: flex-start;
+            min-height: 100vh; color: #333;
+            overflow-x: hidden;
+        }
+
+        /* 礼花画布 */
+        #confetti-canvas {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 9999;
+        }
+
+        .game-window {
+            background: rgba(255, 255, 255, 0.98);
+            width: 100%; max-width: 800px;
+            border-radius: 12px;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.1);
+            display: flex; flex-direction: column;
+            border: 2px solid var(--zpd-blue);
+            margin-top: 5px; margin-bottom: 20px;
+            position: relative; z-index: 10;
+        }
+
+        header {
+            background: #1a2a6c; color: white; padding: 12px;
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 3px solid var(--highlight);
+        }
+        .badge { background: var(--highlight); color: #1a2a6c; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 0.8em; }
+
+        .progress-box { height: 6px; background: #eee; width: 100%; }
+        .progress-bar { height: 100%; background: linear-gradient(90deg, var(--highlight), var(--nick-green)); width: 0%; transition: width 0.3s; }
+
+        .stage { display: flex; padding: 15px; gap: 15px; }
+        
+        /* 角色列 */
+        .char-col {
+            width: 140px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; transition: 0.3s;
+        }
+        .char-col.inactive { opacity: 0.5; filter: grayscale(1); transform: scale(0.95); }
+
+        .avatar {
+            width: 100px; height: 100px; border-radius: 50%; border: 4px solid #ddd;
+            overflow: hidden; background: #fff; box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+        .active .avatar { border-color: var(--highlight); transform: scale(1.05); }
+        
+        /* 核心修复：脸部露出 */
+        .avatar img { width: 100%; height: 100%; object-fit: cover; object-position: center 35%; }
+
+        .role-name { font-weight: bold; margin-top: 5px; font-size: 0.9em; }
+
+        .bubble {
+            background: #fff; border: 2px solid #ccc; border-radius: 10px;
+            padding: 10px; margin-top: 10px; font-size: 0.9em; line-height: 1.4;
+            position: relative; width: 100%; text-align: center;
+        }
+        
+        .panel { flex: 1; background: #f8fafc; border-radius: 8px; padding: 15px; border: 1px solid #dbeafe; }
+
+        /* 手机适配 */
+        @media (max-width: 700px) {
+            .stage { flex-direction: column; }
+            .char-col { width: 100%; flex-direction: row; margin-bottom: 10px; align-items: flex-start; }
+            .char-col.inactive { display: none; }
+            .avatar { width: 60px; height: 60px; margin-right: 10px; border-width: 2px; }
+            .role-name { display: none; }
+            .bubble { margin: 0; text-align: left; flex: 1; font-size: 0.95em; }
+        }
+
+        .level { display: none; animation: fadeIn 0.3s; }
+        .level.active { display: block; }
+        @keyframes fadeIn { from{opacity:0} to{opacity:1} }
+
+        h2 { margin: 0 0 10px 0; color: var(--zpd-blue); border-bottom: 2px solid var(--highlight); display: inline-block; font-size: 1.2em; }
+        .case-box { background: #fff; border-left: 4px solid var(--judy-purple); padding: 10px; margin-bottom: 10px; font-size: 0.95em; line-height: 1.5; }
+        
+        .btn {
+            display: block; width: 100%; padding: 12px; margin: 8px 0;
+            border: 1px solid #ccc; background: #fff; border-radius: 6px;
+            cursor: pointer; text-align: left; font-size: 1em;
+        }
+        .btn:active { background: #eee; }
+        .btn.ok { background: #d1fae5; border-color: #065f46; color: #065f46; }
+        .btn.err { background: #fee2e2; border-color: #991b1b; }
+
+        .next-btn {
+            width: 100%; background: var(--highlight); border: none; padding: 12px;
+            border-radius: 20px; font-weight: bold; cursor: pointer; display: none; margin-top: 10px; color: #1a2a6c;
+        }
+
+        /* 纯 CSS/HTML 数学符号，不依赖 MathJax */
+        .math { font-family: "Times New Roman", serif; font-style: italic; font-weight: bold; }
+        .sub { vertical-align: sub; font-size: 0.7em; }
+
+        /* 原生 Canvas */
+        #chart-box { width: 100%; height: 200px; position: relative; margin-top: 15px; }
+        canvas { width: 100%; height: 100%; }
+        
+        .feedback { display: none; padding: 10px; border-radius: 5px; margin-top: 10px; font-size: 0.9em; }
+        .feedback.ok { background: #d1fae5; color: #065f46; }
+        .feedback.err { background: #fee2e2; color: #991b1b; }
+        
+        .input-row { display: flex; gap: 10px; align-items: center; justify-content: center; margin: 15px 0; }
+        input { padding: 8px; font-size: 1.1em; width: 80px; text-align: center; border: 2px solid var(--judy-purple); border-radius: 6px; }
+        .btn-sm { padding: 8px 15px; background: var(--zpd-blue); color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<canvas id="confetti-canvas"></canvas>
+
+<div class="game-window">
+    <header>
+        <div class="title-text">🦊 动物城探案</div>
+        <div class="badge">任务：t 检验 (&sigma;未知)</div>
+    </header>
+    <div class="progress-box"><div class="progress-bar" id="p-bar"></div></div>
+
+    <div class="stage">
+        <div class="char-col active" id="c-judy">
+            <div class="avatar">
+                <img src="兔子.jpg" alt="Judy" onerror="this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48Y2lyY2xlIGN4PSI1MCIgY3k9IjUwIiByPSI1MCIgZmlsbD0iIzY2OTlhYSIvPjx0ZXh0IHg9IjUwIiB5PSI1NSIgZm9udC1zaXplPSIyMCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0id2hpdGUiPkp1ZHk8L3RleHQ+PC9zdmc+'">
+            </div>
+            <div class="role-name">朱迪警官</div>
+            <div class="bubble" id="t-judy">
+                尼克！你的冰棍包装写着 100g，但我怀疑你偷工减料！
+            </div>
+        </div>
+
+        <div class="panel">
+            <div id="lv1" class="level active">
+                <h2>1. 建立假设</h2>
+                <div class="case-box">
+                    标示值 <span class="math">&mu;<span class="sub">0</span> = 100g</span>。怀疑实际 <strong>不足(小于)</strong> 100g。<br>
+                    请确立假设：
+                </div>
+                <button class="btn" onclick="game.check(1, 'A', this)">A. H<span class="sub">0</span>: &mu;=100, H<span class="sub">1</span>: &mu;&ne;100</button>
+                <button class="btn" onclick="game.check(1, 'B', this)">B. H<span class="sub">0</span>: &mu;&ge;100, H<span class="sub">1</span>: &mu;&lt;100</button>
+                <button class="btn" onclick="game.check(1, 'C', this)">C. H<span class="sub">0</span>: &mu;&le;100, H<span class="sub">1</span>: &mu;&gt;100</button>
+                <div id="fb1" class="feedback"></div>
+                <button class="next-btn" onclick="game.next(2)">下一关</button>
+            </div>
+
+            <div id="lv2" class="level">
+                <h2>2. 选择工具</h2>
+                <div class="case-box">
+                    样本量 <span class="math">n = 25</span>。<br>
+                    <strong style="color:#c53030">注意：总体标准差 &sigma; 未知！</strong>
+                </div>
+                <button class="btn" onclick="game.check(2, 'Z', this)">A. Z 统计量 (需已知 &sigma;)</button>
+                <button class="btn" onclick="game.check(2, 'T', this)">B. t 统计量 (仅需样本 s)</button>
+                <div id="fb2" class="feedback"></div>
+                <button class="next-btn" onclick="game.next(3)">下一关</button>
+            </div>
+
+            <div id="lv3" class="level">
+                <h2>3. 计算 t 值</h2>
+                <div class="case-box">
+                    均值 <span class="math">x&#772; = 98</span>，目标 <span class="math">&mu; = 100</span><br>
+                    标准差 <span class="math">s = 5</span>，数量 <span class="math">n = 25</span>
+                </div>
+                <p style="text-align:center; background:#fff; padding:10px; border-radius:5px;">
+                    <span class="math">t = (98 - 100) / (5 / &radic;25) = ?</span>
+                </p>
+                <div class="input-row">
+                    <input type="number" id="inp-t" placeholder="结果">
+                    <button class="btn-sm" onclick="game.calc()">提交</button>
+                </div>
+                <div id="fb3" class="feedback"></div>
+                <button class="next-btn" onclick="game.next(4)">下一关</button>
+            </div>
+
+            <div id="lv4" class="level">
+                <h2>4. 最终判决</h2>
+                <div class="case-box">
+                    临界值 <span class="math">t<span class="sub">0.05</span> = -1.711</span>。<br>
+                    你的计算值 <span class="math">t = -2.0</span>。
+                </div>
+                <div id="chart-box"><canvas id="myChart"></canvas></div>
+                <p style="text-align:center; font-size:0.9em;">t 值(-2)是否在拒绝域(红色)？</p>
+                <div style="display:flex; gap:10px;">
+                    <button class="btn" style="text-align:center" onclick="game.check(4, 'N', this)">不拒绝</button>
+                    <button class="btn" style="text-align:center" onclick="game.check(4, 'Y', this)">拒绝 H<span class="sub">0</span></button>
+                </div>
+                <div id="fb4" class="feedback"></div>
+            </div>
+
+            <div id="lv-end" class="level" style="text-align:center; padding-top:20px;">
+                <h1 style="color:var(--nick-green)">🎉 案件告破！</h1>
+                <p>虽然 &sigma; 未知，但 t 检验成功揭穿了骗局。</p>
+                <div style="text-align:left; background:#eee; padding:10px; margin:15px 0; font-size:0.9em; border-radius:5px;">
+                    1. 左侧检验：当 t < -1.711 时拒绝。<br>
+                    2. 本案 t=-2，落入拒绝域。<br>
+                    3. 结论：证据支持“缺斤少两”。
+                </div>
+                <button class="next-btn" style="display:block" onclick="location.reload()">再玩一次</button>
+            </div>
+        </div>
+
+        <div class="char-col inactive" id="c-nick">
+            <div class="avatar">
+                <img src="nick.png" alt="Nick" onerror="this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48Y2lyY2xlIGN4PSI1MCIgY3k9IjUwIiByPSI1MCIgZmlsbD0iI2Q5ODgxMCIvPjx0ZXh0IHg9IjUwIiB5PSI1NSIgZm9udC1zaXplPSIyMCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0id2hpdGUiPk5pY2s8L3RleHQ+PC9zdmc+'">
+            </div>
+            <div class="role-name">尼克</div>
+            <div class="bubble" id="t-nick">
+                哼，没有总体数据，看你怎么算！
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// --- 纯原生 JS 游戏引擎 (无任何依赖) ---
+var game = {
+    lvl: 1,
+    
+    // 角色切换
+    role: function(who, msg) {
+        var j = document.getElementById('c-judy');
+        var n = document.getElementById('c-nick');
+        var jt = document.getElementById('t-judy');
+        var nt = document.getElementById('t-nick');
+        
+        if(who === 'judy') {
+            j.className = 'char-col active'; n.className = 'char-col inactive';
+            jt.innerHTML = msg;
+        } else {
+            n.className = 'char-col active'; j.className = 'char-col inactive';
+            nt.innerHTML = msg;
+        }
+    },
+
+    // 关卡切换
+    next: function(n) {
+        var lvs = document.querySelectorAll('.level');
+        for(var i=0; i<lvs.length; i++) lvs[i].className = 'level';
+        document.getElementById('lv'+n).className = 'level active';
+        document.getElementById('p-bar').style.width = (n-1)*25 + '%';
+        
+        if(n===2) this.role('nick', '慢着！总体标准差 &sigma; 未知，Z 检验用不了！');
+        if(n===3) this.role('judy', '没错！既然 &sigma; 未知，就用样本标准差 s，改用 t 检验！');
+        if(n===4) {
+            this.role('judy', '结果出来了！看图表，t=-2 落在哪里？');
+            // 延迟绘制防止 DOM 未就绪
+            setTimeout(drawNativeChart, 100);
+        }
+    },
+
+    // 检查答案
+    check: function(lv, ans, btn) {
+        var ok = false;
+        var fb = document.getElementById('fb'+lv);
+        fb.style.display = 'block';
+
+        if(lv===1 && ans==='B') ok = true;
+        if(lv===2 && ans==='T') ok = true;
+        if(lv===4 && ans==='Y') ok = true;
+
+        if(ok) {
+            btn.className = 'btn ok';
+            fb.className = 'feedback success';
+            fb.innerHTML = '✅ 回答正确！';
+            if(lv===4) {
+                setTimeout(function(){
+                    document.getElementById('lv4').style.display = 'none';
+                    document.getElementById('lv-end').className = 'level active';
+                    document.getElementById('p-bar').style.width = '100%';
+                    game.role('judy', '铁证如山！尼克，跟我们走一趟！');
+                    fireConfetti(); // 触发礼花
+                }, 1000);
+            } else {
+                document.querySelector('#lv'+lv+' .next-btn').style.display = 'block';
+            }
+        } else {
+            btn.className = 'btn err';
+            fb.className = 'feedback error';
+            fb.innerHTML = '❌ 再想一下...';
+        }
+    },
+
+    // 计算题逻辑
+    calc: function() {
+        var val = parseFloat(document.getElementById('inp-t').value);
+        var fb = document.getElementById('fb3');
+        fb.style.display = 'block';
+        if(Math.abs(val - (-2)) < 0.1) {
+            fb.className = 'feedback success';
+            fb.innerHTML = '✅ 计算正确！t = -2.0';
+            document.querySelector('#lv3 .next-btn').style.display = 'block';
+            this.role('nick', '切...居然被你算对了。');
+        } else {
+            fb.className = 'feedback error';
+            fb.innerHTML = '❌ 算错啦。 (98-100)/(5/5) = -2';
+        }
+    }
+};
+
+// --- 原生 Canvas 绘图 (替代 Chart.js) ---
+function drawNativeChart() {
+    var cvs = document.getElementById('myChart');
+    var box = document.getElementById('chart-box');
+    var ctx = cvs.getContext('2d');
+    var w = cvs.width = box.offsetWidth;
+    var h = cvs.height = box.offsetHeight;
+
+    // 参数
+    var mean = w/2; 
+    var sigma = w/8; 
+    var base = h - 20;
+    
+    // 清空
+    ctx.clearRect(0,0,w,h);
+
+    // 1. 绘制曲线
+    ctx.beginPath();
+    ctx.moveTo(0, base);
+    for(var x=0; x<=w; x++) {
+        var z = (x - mean) / sigma;
+        var y = base - (Math.exp(-0.5*z*z) * (h*0.7));
+        ctx.lineTo(x, y);
+    }
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#2a4878';
+    ctx.stroke();
+
+    // 2. 绘制拒绝域 (左侧 t < -1.711)
+    var limitX = mean + (-1.711 * sigma);
+    ctx.beginPath();
+    ctx.moveTo(0, base);
+    for(var x=0; x<=limitX; x++) {
+        var z = (x - mean) / sigma;
+        var y = base - (Math.exp(-0.5*z*z) * (h*0.7));
+        ctx.lineTo(x, y);
+    }
+    ctx.lineTo(limitX, base);
+    ctx.fillStyle = 'rgba(220, 53, 69, 0.3)';
+    ctx.fill();
+
+    // 3. 绘制临界线
+    ctx.beginPath();
+    ctx.moveTo(limitX, base);
+    ctx.lineTo(limitX, base - (h*0.5));
+    ctx.strokeStyle = '#dc3545';
+    ctx.setLineDash([5, 5]);
+    ctx.stroke();
+
+    // 4. 绘制统计量 t = -2
+    var statX = mean + (-2.0 * sigma);
+    ctx.beginPath();
+    ctx.moveTo(statX, base);
+    ctx.lineTo(statX, base - (h*0.3));
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([]);
+    ctx.stroke();
+
+    // 5. 文字标注
+    ctx.fillStyle = '#333';
+    ctx.font = '12px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('临界 -1.711', limitX, base - (h*0.5) - 5);
+    ctx.fillText('t = -2', statX, base - (h*0.3) - 5);
+    ctx.fillStyle = '#dc3545';
+    ctx.fillText('拒绝域', 30, base - 10);
+}
+
+// --- 原生礼花特效 (替代 confetti 插件) ---
+function fireConfetti() {
+    var canvas = document.getElementById('confetti-canvas');
+    if(!canvas) {
+        canvas = document.createElement('canvas');
+        canvas.id = 'confetti-canvas';
+        canvas.style.position = 'fixed'; canvas.style.top = 0; canvas.style.left = 0;
+        canvas.style.width = '100%'; canvas.style.height = '100%';
+        canvas.style.pointerEvents = 'none'; canvas.style.zIndex = 999;
+        document.body.appendChild(canvas);
+    }
+    var ctx = canvas.getContext('2d');
+    var w = window.innerWidth; var h = window.innerHeight;
+    canvas.width = w; canvas.height = h;
+
+    var particles = [];
+    var colors = ['#f00', '#0f0', '#00f', '#ff0', '#0ff', '#f0f'];
+
+    // 发射
+    for(var i=0; i<150; i++) {
+        particles.push({
+            x: Math.random() * w, y: -20,
+            vx: Math.random()*4 - 2, vy: Math.random()*5 + 5,
+            color: colors[Math.floor(Math.random()*colors.length)],
+            size: Math.random()*8+4
+        });
+    }
+
+    function loop() {
+        ctx.clearRect(0,0,w,h);
+        var active = false;
+        for(var i=0; i<particles.length; i++) {
+            var p = particles[i];
+            p.x += p.vx; p.y += p.vy;
+            if(p.y < h) {
+                active = true;
+                ctx.fillStyle = p.color;
+                ctx.fillRect(p.x, p.y, p.size, p.size);
+            }
+        }
+        if(active) requestAnimationFrame(loop);
+        else document.body.removeChild(canvas);
+    }
+    loop();
+}
+</script>
+
+</body>
+</html>
